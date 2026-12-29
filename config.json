@@ -8,6 +8,7 @@
     ""
   ],
   "heldItem": "end_crystal",
+  "cape": "auto",
   "time": "night",
   "renderChunks": 12
 }
