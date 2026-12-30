@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>m5yx's Portfolio</title>
+<title>Minecraft Portfolio</title>
 <link id="favicon" rel="icon" type="image/png" href="data:,">
 <style>
 @font-face{
@@ -52,7 +52,7 @@ h1{font-size:48px;font-weight:normal;line-height:56px;text-shadow:4px 4px 0 #181
   let cfg={};
   try{let el=document.getElementById("portfolio-config");if(el)cfg=JSON.parse(el.textContent)}catch(e){}
   if(location.protocol!=="file:"){
-    try{let r=await fetch("./config.json",{cache:"no-store"});if(r.ok)cfg=Object.assign({},cfg,await r.json())}catch(e){}
+    try{let r=await fetch("./config.json",{cache:"no-store"});if(r.ok)cfg=Object.assign({},cfg,await r.json())}catch(e){console.warn("config.json failed to load/parse:",e)}
   }
 
   let mcUser=String(cfg.username||"Steve").trim();
@@ -142,10 +142,10 @@ h1{font-size:48px;font-weight:normal;line-height:56px;text-shadow:4px 4px 0 #181
     pts.matrixAutoUpdate=false;pts.updateMatrix();sc.add(pts);
   }
 
-  // resource pack loader (folder or zip in same directory)
+  // resource pack loader (folder or zip)
   function imgLoad(u){return new Promise((res,rej)=>{let im=new Image();im.crossOrigin="anonymous";im.onload=()=>res(im);im.onerror=rej;im.src=u})}
   function loadScript(src){return new Promise((res,rej)=>{let s=document.createElement("script");s.src=src;s.onload=res;s.onerror=rej;document.head.appendChild(s)})}
-  async function headOk(u){try{let r=await fetch(u,{method:"HEAD",cache:"no-store"});return r.ok}catch(e){return false}}
+  async function headOk(u){try{let r=await fetch(u,{method:"HEAD",cache:"no-store"});return r.ok||r.status===405}catch(e){return false}}
 
   let pack={type:"none",base:"",legacy:false,zip:null,map:null};
   async function openZipPack(url){
@@ -192,22 +192,19 @@ h1{font-size:48px;font-weight:normal;line-height:56px;text-shadow:4px 4px 0 #181
     return true;
   }
 
-  // run pack detection once up front
   const packReady=(async()=>{
     if(location.protocol==="file:"||packCfg===false||String(packCfg||"").toLowerCase()==="none")return;
     if(typeof packCfg==="string"&&packCfg.trim()){
       let p=packCfg.trim();
-      if(/\.zip(\?|$)/i.test(p))await openZipPack(p).catch(()=>{});
-      else await openDirPack(p).catch(()=>{});
+      if(/\.zip(\?|$)/i.test(p))await openZipPack(p).catch(e=>console.warn("zip pack failed:",e));
+      else await openDirPack(p).catch(e=>console.warn("dir pack failed:",e));
       return;
     }
-    // auto probe: ./resourcepack/ -> ./resourcepack.zip -> ./ (if pack.mcmeta exists here)
     if(await openDirPack("./resourcepack"))return;
     if(await headOk("./resourcepack.zip")){if(await openZipPack("./resourcepack.zip").catch(()=>false))return}
     if(await headOk("./pack.mcmeta"))await openDirPack(".").catch(()=>{});
   })();
 
-  // old pre-1.13 pack texture name map
   const legacyNames={
     "block/grass_block_top.png":"blocks/grass_top.png",
     "block/grass_block_side.png":"blocks/grass_side.png",
@@ -233,15 +230,13 @@ h1{font-size:48px;font-weight:normal;line-height:56px;text-shadow:4px 4px 0 #181
     if(pack.legacy&&legacyNames[path])cands.unshift(legacyNames[path]);
     else if(pack.legacy&&path.startsWith("item/"))cands.unshift("items/"+path.slice(5));
     else if(pack.legacy&&path.startsWith("block/"))cands.unshift("blocks/"+path.slice(6));
-
     for(let i=0;i<cands.length;i++){
       let k=cands[i].toLowerCase();
       if(pack.type==="zip"){
-        let ent=pack.map.get(k);
-        if(!ent)continue;
+        let ent=pack.map.get(k);if(!ent)continue;
         try{
           let blob=await ent.async("blob"), url=URL.createObjectURL(blob);
-          try{let im=await imgLoad(url);return im}finally{URL.revokeObjectURL(url)}
+          try{return await imgLoad(url)}finally{URL.revokeObjectURL(url)}
         }catch(e){}
       }else if(pack.type==="dir"){
         try{return await imgLoad(pack.base+cands[i])}catch(e){}
@@ -256,26 +251,21 @@ h1{font-size:48px;font-weight:normal;line-height:56px;text-shadow:4px 4px 0 #181
     try{return {img:await imgLoad(mcBase+path),fromPack:false}}catch(e){return null}
   }
 
-  // texture helpers (supports HD packs + vertical animated strips + smart tint)
   function mkTex(fn,w=16,h=w){
     let c=document.createElement("canvas");c.width=w;c.height=h;let ctx=c.getContext("2d");fn(ctx,w,h);
     let t=new THREE.CanvasTexture(c);t.magFilter=t.minFilter=THREE.NearestFilter;t.encoding=THREE.sRGBEncoding;
     return {t,c,ctx};
   }
   function nz(ctx,pal,y0=0,y1=16,x0=0,x1=16){for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){ctx.fillStyle=pal[(Math.random()*pal.length)|0];ctx.fillRect(x,y,1,1)}}
-
   function isGray(d){
     let n=0,diff=0;
     for(let i=0;i<d.length;i+=4){if(d[i+3]<128)continue;diff+=Math.abs(d[i]-d[i+1])+Math.abs(d[i+1]-d[i+2]);n++}
     return n===0||(diff/n)<12;
   }
-
   function frameDims(im,maxSz=256){
     let sw=im.width, sh=(im.height>im.width&&im.height%im.width===0)?im.width:im.height;
-    let w=Math.min(sw,maxSz), h=Math.min(sh,maxSz);
-    return {sw,sh,w,h};
+    return {sw,sh,w:Math.min(sw,maxSz),h:Math.min(sh,maxSz)};
   }
-
   function applyImg(obj,im,rgb,autoGray=false,comp=false,maxSz=256){
     let f=frameDims(im,maxSz);
     if(!comp&&(obj.c.width!==f.w||obj.c.height!==f.h)){obj.c.width=f.w;obj.c.height=f.h}
@@ -291,9 +281,7 @@ h1{font-size:48px;font-weight:normal;line-height:56px;text-shadow:4px 4px 0 #181
       }
     }
     if(!comp)obj.ctx.clearRect(0,0,tw,th);
-    obj.ctx.imageSmoothingEnabled=false;
-    obj.ctx.drawImage(k,0,0);
-    obj.t.needsUpdate=true;
+    obj.ctx.imageSmoothingEnabled=false;obj.ctx.drawImage(k,0,0);obj.t.needsUpdate=true;
   }
 
   let gTop=mkTex(c=>nz(c,["#65b543","#73c24e","#5aa33b"]));
@@ -317,7 +305,6 @@ h1{font-size:48px;font-weight:normal;line-height:56px;text-shadow:4px 4px 0 #181
   let tDan=mkTex(c=>{c.fillStyle="#3f8c27";c.fillRect(7,8,2,8);c.fillStyle="#facc15";c.fillRect(5,3,6,5)});
 
   const bind=(p,o,rgb=null,autoGray=false,cb=null,maxSz=256)=>getMcImg(p).then(res=>{if(!res)return;applyImg(o,res.img,rgb,autoGray,false,maxSz);if(cb)cb()});
-
   bind("block/grass_block_top.png",gTop,[121,192,90],true);
   bind("block/oak_leaves.png",tLeaf,[104,178,72],true);
   bind("block/water_still.png",tWater,[63,118,228],true);
@@ -332,7 +319,6 @@ h1{font-size:48px;font-weight:normal;line-height:56px;text-shadow:4px 4px 0 #181
   bind("block/poppy.png",tPop);
   bind("block/dandelion.png",tDan);
 
-  // grass side + overlay (skip vanilla overlay if custom pack supplies side without overlay)
   (async()=>{
     let sRes=await getMcImg("block/grass_block_side.png");
     if(!sRes)return;
@@ -353,12 +339,8 @@ h1{font-size:48px;font-weight:normal;line-height:56px;text-shadow:4px 4px 0 #181
   let mPop=new THREE.MeshLambertMaterial({map:tPop.t,alphaTest:0.5,side:THREE.DoubleSide});
   let mDan=new THREE.MeshLambertMaterial({map:tDan.t,alphaTest:0.5,side:THREE.DoubleSide});
 
-  // fast integer hash
-  function hsh(x,z){
-    let h=Math.imul(x,374761393)+Math.imul(z,668265263);
-    h=Math.imul(h^(h>>>13),1274126177);
-    return ((h^(h>>>16))>>>0)/4294967296;
-  }
+  // original hash so sign/trees/glowstone stay in their original spots
+  function hsh(x,z){return Math.abs(Math.sin(x*12.9898+z*78.233)*43758.5453)%1}
 
   // world heightmap
   const wSX=pX+5.2, wSZ=pZ-0.35, wLvl=1;
@@ -379,22 +361,35 @@ h1{font-size:48px;font-weight:normal;line-height:56px;text-shadow:4px 4px 0 #181
   const defPose=()=>isMob?{cx:pX-0.6,cy:oY+2.3,cz:pZ+6.6,lx:pX-0.6,ly:oY+1.9,lz:pZ}:{cx:pX-1.55,cy:oY+1.85,cz:pZ+5.1,lx:pX-1.45,ly:oY+1.55,lz:pZ};
   let ip=defPose();cam.position.set(ip.cx,ip.cy,ip.cz);let look=new THREE.Vector3(ip.lx,ip.ly,ip.lz);cam.lookAt(look);cam.updateMatrixWorld();
 
-  // find glowstone for sign
+  // find a visible glowstone lantern for the sign
+  function clearSight(g){
+    let steps=12,ax=cam.position.x,ay=cam.position.y,az=cam.position.z;
+    let bx=g.x+1.15,by=getH(g.x+1,g.z,g.h)+1.6,bz=g.z+0.15;
+    for(let s=1;s<steps;s++){
+      let t=s/steps,sx=Math.round(ax+(bx-ax)*t),sz=Math.round(az+(bz-az)*t),sy=ay+(by-ay)*t;
+      if(getH(sx,sz,-99)>sy+0.5)return false;
+    }
+    return true;
+  }
   let glws=[], tmpV=new THREE.Vector3();
   for(let x=-wR;x<=wR;x++)for(let z=-wR;z<=wR;z++){
     let i=(x+wR)*gs+(z+wR);if(!ok[i])continue;let h=hm[i];if(h<=wLvl+1||h>=10)continue;
     let np=x>=pX-3&&x<=wSX+3&&z>=pZ-3&&z<=pZ+3, dp=Math.hypot(x-pX,z-pZ);
     if(!np&&hsh(x,z)<0.004&&dp>7&&dp<35)glws.push({x,h,z});
   }
-  let tg=null, best=Infinity;
+  let tg=null, fbTg=null, best=Infinity, bestFb=Infinity;
   for(let i=0;i<glws.length;i++){
     let g=glws[i];tmpV.set(g.x,g.h+2,g.z).project(cam);
-    if(tmpV.z<1&&g.z<0&&tmpV.x>=-0.68&&tmpV.x<=0.15){let d=Math.hypot(g.x-cam.position.x,g.z-cam.position.z);if(d<best){best=d;tg=g}}
+    if(tmpV.z<1&&g.z<0&&tmpV.x>=-0.68&&tmpV.x<=0.15&&Math.abs(tmpV.y)<0.75){
+      let d=Math.hypot(g.x-cam.position.x,g.z-cam.position.z);
+      if(d<bestFb){bestFb=d;fbTg=g}
+      if(d<best&&clearSight(g)){best=d;tg=g}
+    }
   }
-  if(!tg&&glws.length)tg=glws[0];
+  if(!tg)tg=fbTg||(glws.length?glws[0]:null);
   let sbx=tg?tg.x+1:-3, sbz=tg?tg.z:-10, sgy=getH(sbx,sbz,tg?tg.h:4);
 
-  // culled face mesh builder (only visible faces emitted)
+  // culled terrain face meshing
   function mkBuf(){return {p:[],n:[],u:[],idx:[],v:0}}
   function pushQuad(b,x0,y0,z0,x1,y1,z1,x2,y2,z2,x3,y3,z3,nx,ny,nz){
     let v=b.v;
@@ -407,10 +402,10 @@ h1{font-size:48px;font-weight:normal;line-height:56px;text-shadow:4px 4px 0 #181
   function pushTop(b,x,y,z){let Y=y+0.5;pushQuad(b,x-0.5,Y,z+0.5,x+0.5,Y,z+0.5,x+0.5,Y,z-0.5,x-0.5,Y,z-0.5,0,1,0)}
   function pushSide(b,x,y,z,dir){
     let y0=y-0.5,y1=y+0.5;
-    if(dir===0)pushQuad(b,x+0.5,y0,z+0.5,x+0.5,y0,z-0.5,x+0.5,y1,z-0.5,x+0.5,y1,z+0.5,1,0,0); // +X
-    else if(dir===1)pushQuad(b,x-0.5,y0,z-0.5,x-0.5,y0,z+0.5,x-0.5,y1,z+0.5,x-0.5,y1,z-0.5,-1,0,0); // -X
-    else if(dir===2)pushQuad(b,x-0.5,y0,z+0.5,x+0.5,y0,z+0.5,x+0.5,y1,z+0.5,x-0.5,y1,z+0.5,0,0,1); // +Z
-    else pushQuad(b,x+0.5,y0,z-0.5,x-0.5,y0,z-0.5,x-0.5,y1,z-0.5,x+0.5,y1,z-0.5,0,0,-1); // -Z
+    if(dir===0)pushQuad(b,x+0.5,y0,z+0.5,x+0.5,y0,z-0.5,x+0.5,y1,z-0.5,x+0.5,y1,z+0.5,1,0,0);
+    else if(dir===1)pushQuad(b,x-0.5,y0,z-0.5,x-0.5,y0,z+0.5,x-0.5,y1,z+0.5,x-0.5,y1,z-0.5,-1,0,0);
+    else if(dir===2)pushQuad(b,x-0.5,y0,z+0.5,x+0.5,y0,z+0.5,x+0.5,y1,z+0.5,x-0.5,y1,z+0.5,0,0,1);
+    else pushQuad(b,x+0.5,y0,z-0.5,x-0.5,y0,z-0.5,x-0.5,y1,z-0.5,x+0.5,y1,z-0.5,0,0,-1);
   }
   function pushCross(b,x,y,z){
     let s=0.3,y0=y-0.505,y1=y+0.345;
@@ -423,7 +418,7 @@ h1{font-size:48px;font-weight:normal;line-height:56px;text-shadow:4px 4px 0 #181
     g.setAttribute("position",new THREE.Float32BufferAttribute(b.p,3));
     g.setAttribute("normal",new THREE.Float32BufferAttribute(b.n,3));
     g.setAttribute("uv",new THREE.Float32BufferAttribute(b.u,2));
-    g.setIndex(b.idx);
+    g.setIndex(b.v>65535?new THREE.Uint32BufferAttribute(b.idx,1):new THREE.Uint16BufferAttribute(b.idx,1));
     let m=new THREE.Mesh(g,mat);m.receiveShadow=rcv;m.castShadow=cst;m.matrixAutoUpdate=false;m.updateMatrix();sc.add(m);
   }
 
@@ -433,25 +428,19 @@ h1{font-size:48px;font-weight:normal;line-height:56px;text-shadow:4px 4px 0 #181
   for(let x=-wR;x<=wR;x++)for(let z=-wR;z<=wR;z++){
     let i=(x+wR)*gs+(z+wR);if(!ok[i])continue;let h=hm[i];
 
-    // top face
     if(h<=wLvl+1){pushTop(fSand,x,h,z);if(h<wLvl)pushTop(fWat,x,wLvl,z)}
     else if(h>=11)pushTop(fStone,x,h,z);
     else pushTop(fGTop,x,h,z);
 
-    // only emit exposed side walls
-    let nh0=getH(x+1,z,h),nh1=getH(x-1,z,h),nh2=getH(x,z+1,h),nh3=getH(x,z-1,h);
-    let nhs=[nh0,nh1,nh2,nh3];
+    let nhs=[getH(x+1,z,h),getH(x-1,z,h),getH(x,z+1,h),getH(x,z-1,h)];
     for(let d=0;d<4;d++){
-      let nh=nhs[d];
-      if(h<=nh)continue;
+      let nh=nhs[d];if(h<=nh)continue;
       for(let y=nh+1;y<=h;y++){
         if(y===h){
           if(h<=wLvl+1)pushSide(fSand,x,y,z,d);
           else if(h>=11)pushSide(fStone,x,y,z,d);
           else pushSide(fGSide,x,y,z,d);
-        }else{
-          pushSide(y<h-2?fStone:fDirt,x,y,z,d);
-        }
+        }else pushSide(y<h-2?fStone:fDirt,x,y,z,d);
       }
     }
 
@@ -715,9 +704,11 @@ h1{font-size:48px;font-weight:normal;line-height:56px;text-shadow:4px 4px 0 #181
   })();
 
   (async()=>{
-    if(capeCfg===false||String(capeCfg||"").toLowerCase()==="none")return;
+    let cMode=String(capeCfg===undefined||capeCfg===null||capeCfg===true?"auto":capeCfg).trim();
+    let cLow=cMode.toLowerCase();
+    if(capeCfg===false||cLow==="none")return;
     let im=null;
-    if(typeof capeCfg==="string"&&capeCfg.trim()){try{im=await imgLoad(capeCfg.trim())}catch(e){}}
+    if(cMode&&cLow!=="auto"){try{im=await imgLoad(cMode)}catch(e){}}
     else{
       try{
         let r=await fetch("https://api.ashcon.app/mojang/v2/user/"+safeU);
