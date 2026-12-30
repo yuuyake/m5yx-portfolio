@@ -11,4 +11,5 @@
   "cape": "auto",
   "time": "night",
   "renderChunks": 12
+  "resourcePack": "./Bare-Bones-1.21.11.zip"
 }
