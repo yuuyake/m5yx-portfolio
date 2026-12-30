@@ -142,12 +142,12 @@ h1{font-size:48px;font-weight:normal;line-height:56px;text-shadow:4px 4px 0 #181
     pts.matrixAutoUpdate=false;pts.updateMatrix();sc.add(pts);
   }
 
-  // resource pack loader (folder or zip)
+  // resource pack loader (nested folder, flat folder, or zip)
   function imgLoad(u){return new Promise((res,rej)=>{let im=new Image();im.crossOrigin="anonymous";im.onload=()=>res(im);im.onerror=rej;im.src=u})}
   function loadScript(src){return new Promise((res,rej)=>{let s=document.createElement("script");s.src=src;s.onload=res;s.onerror=rej;document.head.appendChild(s)})}
   async function headOk(u){try{let r=await fetch(u,{method:"HEAD",cache:"no-store"});return r.ok||r.status===405}catch(e){return false}}
 
-  let pack={type:"none",base:"",legacy:false,zip:null,map:null};
+  let pack={type:"none",base:"",legacy:false,flat:false,zip:null,map:null};
   async function openZipPack(url){
     let r=await fetch(url,{cache:"no-store"});if(!r.ok)return false;
     let buf=await r.arrayBuffer();
@@ -169,13 +169,13 @@ h1{font-size:48px;font-weight:normal;line-height:56px;text-shadow:4px 4px 0 #181
       try{let j=JSON.parse(await map.get("__meta__").async("string"));if(j.pack&&j.pack.pack_format<=3)legacy=true}catch(e){}
     }
     if(map.size===0)return false;
-    pack={type:"zip",base:url,legacy,zip,map};
+    pack={type:"zip",base:url,legacy,flat:false,zip,map};
     return true;
   }
 
   async function openDirPack(dir){
     let d=dir.replace(/\/+$/,"")+"/";
-    let legacy=false, found=false;
+    let legacy=false, flat=false, found=false, base=d+"assets/minecraft/textures/";
     try{
       let r=await fetch(d+"pack.mcmeta",{cache:"no-store"});
       if(r.ok){
@@ -183,12 +183,15 @@ h1{font-size:48px;font-weight:normal;line-height:56px;text-shadow:4px 4px 0 #181
         try{let j=await r.json();if(j.pack&&j.pack.pack_format<=3)legacy=true}catch(e){}
       }
     }catch(e){}
-    if(!found){
-      if(await headOk(d+"assets/minecraft/textures/block/grass_block_top.png"))found=true;
-      else if(await headOk(d+"assets/minecraft/textures/blocks/grass_top.png")){found=true;legacy=true}
-    }
+
+    // check nested layout first, then flat layout (e.g. resourcepack/dirt.png)
+    if(await headOk(base+"block/grass_block_top.png")){found=true;flat=false}
+    else if(await headOk(base+"blocks/grass_top.png")){found=true;legacy=true;flat=false}
+    else if(await headOk(d+"grass_block_top.png")||await headOk(d+"dirt.png")){found=true;flat=true;base=d}
+    else if(await headOk(d+"grass_top.png")){found=true;legacy=true;flat=true;base=d}
+
     if(!found)return false;
-    pack={type:"dir",base:d+"assets/minecraft/textures/",legacy,zip:null,map:null};
+    pack={type:"dir",base,legacy,flat,zip:null,map:null};
     return true;
   }
 
@@ -231,7 +234,8 @@ h1{font-size:48px;font-weight:normal;line-height:56px;text-shadow:4px 4px 0 #181
     else if(pack.legacy&&path.startsWith("item/"))cands.unshift("items/"+path.slice(5));
     else if(pack.legacy&&path.startsWith("block/"))cands.unshift("blocks/"+path.slice(6));
     for(let i=0;i<cands.length;i++){
-      let k=cands[i].toLowerCase();
+      let rel=pack.flat?cands[i].split("/").pop():cands[i];
+      let k=rel.toLowerCase();
       if(pack.type==="zip"){
         let ent=pack.map.get(k);if(!ent)continue;
         try{
@@ -239,7 +243,7 @@ h1{font-size:48px;font-weight:normal;line-height:56px;text-shadow:4px 4px 0 #181
           try{return await imgLoad(url)}finally{URL.revokeObjectURL(url)}
         }catch(e){}
       }else if(pack.type==="dir"){
-        try{return await imgLoad(pack.base+cands[i])}catch(e){}
+        try{return await imgLoad(pack.base+rel)}catch(e){}
       }
     }
     return null;
@@ -339,7 +343,6 @@ h1{font-size:48px;font-weight:normal;line-height:56px;text-shadow:4px 4px 0 #181
   let mPop=new THREE.MeshLambertMaterial({map:tPop.t,alphaTest:0.5,side:THREE.DoubleSide});
   let mDan=new THREE.MeshLambertMaterial({map:tDan.t,alphaTest:0.5,side:THREE.DoubleSide});
 
-  // original hash so sign/trees/glowstone stay in their original spots
   function hsh(x,z){return Math.abs(Math.sin(x*12.9898+z*78.233)*43758.5453)%1}
 
   // world heightmap
@@ -828,3 +831,4 @@ h1{font-size:48px;font-weight:normal;line-height:56px;text-shadow:4px 4px 0 #181
 </script>
 </body>
 </html>
+
